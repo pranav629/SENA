@@ -14,7 +14,7 @@ const COMM_COLORS = [
   "#1abc9c","#e67e22","#34495e","#e91e63","#00bcd4",
 ];
 
-export default function GraphCanvas({ data, communities, showWeakTies, highlightTop, topNodes }) {
+export default function GraphCanvas({ data, communities, showWeakTies, highlightTop, topNodes, onNodeClick }) {
   const svgRef = useRef(null);
   const simRef = useRef(null);
 
@@ -82,13 +82,45 @@ export default function GraphCanvas({ data, communities, showWeakTies, highlight
 
     simRef.current = sim;
 
+    const tooltip = d3.select("body").select(".graph-tooltip");
+
     // ── Edges ──────────────────────────────────────────────────────────────
-    const link = g.append("g").attr("class", "links")
-      .selectAll("line").data(links).join("line")
+    const linkGroup = g.append("g").attr("class", "links")
+      .selectAll("g").data(links).join("g");
+
+    const linkPath = linkGroup.append("line")
+      .attr("class", "link-path")
       .attr("stroke", d => d.is_weak ? "#64748b" : "#94a3b8")
       .attr("stroke-width", d => d.is_weak ? 1 : Math.min(Math.sqrt(d.weight || 1), 4))
       .attr("stroke-opacity", d => d.is_weak ? 0.35 : 0.6)
-      .attr("stroke-dasharray", d => d.is_weak ? "4,3" : null);
+      .attr("stroke-dasharray", d => d.is_weak ? "4,3" : null)
+      .attr("pointer-events", "none");
+
+    const linkHitbox = linkGroup.append("line")
+      .attr("stroke", "transparent")
+      .attr("stroke-width", 8)
+      .style("cursor", "crosshair");
+
+    linkHitbox.on("mouseover", (e, d) => {
+      d3.select(e.target.parentNode).select(".link-path").attr("stroke", "#38bdf8").attr("stroke-opacity", 1);
+      tooltip.style("opacity", 1)
+        .html(`
+          <strong>Edge Details</strong><br/>
+          Source: <b>${d.source.id}</b> → Target: <b>${d.target.id}</b><br/>
+          Interactions: <b>${d.count}</b><br/>
+          Closure (TCP): <b style="color: ${d.is_weak ? '#f59e0b' : '#2ecc71'}">${(d.tcp * 100).toFixed(1)}%</b><br/>
+          Type: <b>${d.is_weak ? "Weak Tie (Bridge)" : "Strong Tie"}</b>
+        `);
+    })
+    .on("mousemove", e => {
+      tooltip.style("left", e.pageX + 12 + "px").style("top", e.pageY - 10 + "px");
+    })
+    .on("mouseout", (e, d) => {
+      d3.select(e.target.parentNode).select(".link-path")
+        .attr("stroke", d.is_weak ? "#64748b" : "#94a3b8")
+        .attr("stroke-opacity", d.is_weak ? 0.35 : 0.6);
+      tooltip.style("opacity", 0);
+    });
 
     // ── Nodes ──────────────────────────────────────────────────────────────
     const node = g.append("g").attr("class", "nodes")
@@ -127,8 +159,6 @@ export default function GraphCanvas({ data, communities, showWeakTies, highlight
       .attr("font-family", "monospace")
       .attr("pointer-events", "none");
 
-    // Tooltip
-    const tooltip = d3.select("body").select(".graph-tooltip");
     node.on("mouseover", (e, d) => {
       tooltip.style("opacity", 1)
         .html(`
@@ -142,10 +172,14 @@ export default function GraphCanvas({ data, communities, showWeakTies, highlight
     .on("mousemove", e => {
       tooltip.style("left", e.pageX + 12 + "px").style("top", e.pageY - 10 + "px");
     })
-    .on("mouseout", () => tooltip.style("opacity", 0));
+    .on("mouseout", () => tooltip.style("opacity", 0))
+    .on("click", (e, d) => {
+      e.stopPropagation();
+      if (onNodeClick) onNodeClick(d.id);
+    });
 
     sim.on("tick", () => {
-      link
+      linkGroup.selectAll("line")
         .attr("x1", d => d.source.x).attr("y1", d => d.source.y)
         .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
       node.attr("transform", d => `translate(${d.x},${d.y})`);

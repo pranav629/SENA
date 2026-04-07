@@ -3,22 +3,46 @@ import GraphCanvas from "./components/GraphCanvas";
 import ControlPanel from "./components/ControlPanel";
 import Dashboard from "./components/Dashboard";
 import CentralityPanel from "./components/CentralityPanel";
-import { fetchGraph, fetchCentrality, fetchCommunities, fetchDashboard, fetchSnapshots } from "./utils/api";
+import CoxPanel from "./components/CoxPanel";
+import HomophilyPanel from "./components/HomophilyPanel";
+import TimelinePanel from "./components/TimelinePanel";
+import NodeDetailDrawer from "./components/NodeDetailDrawer";
+import EdgesPanel from "./components/EdgesPanel";
+import {
+  fetchGraph, fetchCentrality, fetchCommunities, fetchDashboard, fetchSnapshots,
+  fetchHomophily, fetchCox, fetchTimeline, fetchNodeDetail,
+} from "./utils/api";
 import "./App.css";
 
+const VIEWS = [
+  { key: "graph",      label: "Graph",      icon: "⬡" },
+  { key: "edges",      label: "Edges",      icon: "🔗" },
+  { key: "communities",label: "Communities",icon: "◎" },
+  { key: "centrality", label: "Centrality", icon: "◈" },
+  { key: "cox",        label: "Mobility",   icon: "🎯" },
+  { key: "homophily",  label: "Homophily",  icon: "⇌" },
+  { key: "timeline",   label: "Timeline",   icon: "📈" },
+];
+
 export default function App() {
-  const [graphData, setGraphData] = useState(null);
-  const [centrality, setCentrality] = useState([]);
-  const [communities, setCommunities] = useState(null);
-  const [dashboard, setDashboard] = useState(null);
-  const [snapshots, setSnapshots] = useState([]);
+  const [graphData,       setGraphData]       = useState(null);
+  const [centrality,      setCentrality]      = useState([]);
+  const [communities,     setCommunities]     = useState(null);
+  const [dashboard,       setDashboard]       = useState(null);
+  const [snapshots,       setSnapshots]       = useState([]);
+  const [homophily,       setHomophily]       = useState(null);
+  const [cox,             setCox]             = useState(null);
+  const [timeline,        setTimeline]        = useState(null);
+  const [nodeDetail,      setNodeDetail]      = useState(null);
+  const [selectedNode,    setSelectedNode]    = useState(null);
+
   const [currentSnapshot, setCurrentSnapshot] = useState(-1);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [view, setView] = useState("graph"); // graph | communities | centrality
-  const [showWeakTies, setShowWeakTies] = useState(true);
-  const [highlightTop, setHighlightTop] = useState(true);
+  const [isPlaying,        setIsPlaying]       = useState(false);
+  const [loading,          setLoading]         = useState(true);
+  const [error,            setError]           = useState(null);
+  const [view,             setView]            = useState("graph");
+  const [showWeakTies,     setShowWeakTies]    = useState(true);
+  const [highlightTop,     setHighlightTop]    = useState(true);
   const playRef = useRef(null);
 
   // Initial load
@@ -26,18 +50,24 @@ export default function App() {
     async function init() {
       try {
         setLoading(true);
-        const [g, c, comm, d, s] = await Promise.all([
+        const [g, c, comm, d, s, h, cox_, tl] = await Promise.all([
           fetchGraph(-1),
           fetchCentrality(),
           fetchCommunities(),
           fetchDashboard(),
           fetchSnapshots(),
+          fetchHomophily(),
+          fetchCox(),
+          fetchTimeline(),
         ]);
         setGraphData(g);
         setCentrality(c.centrality);
         setCommunities(comm);
         setDashboard(d);
         setSnapshots(s.snapshots);
+        setHomophily(h);
+        setCox(cox_);
+        setTimeline(tl.timeline);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -52,6 +82,19 @@ export default function App() {
     if (loading) return;
     fetchGraph(currentSnapshot).then(setGraphData).catch(console.error);
   }, [currentSnapshot]);
+
+  // Node detail fetch
+  const handleNodeClick = useCallback(async (nodeId) => {
+    setSelectedNode(nodeId);
+    try {
+      const detail = await fetchNodeDetail(nodeId);
+      setNodeDetail(detail);
+    } catch (e) {
+      console.error("Node detail fetch failed:", e);
+    }
+  }, []);
+
+  const closeDrawer = () => { setNodeDetail(null); setSelectedNode(null); };
 
   // Playback
   useEffect(() => {
@@ -72,7 +115,7 @@ export default function App() {
     return () => clearInterval(playRef.current);
   }, [isPlaying, snapshots.length]);
 
-  const handlePlay = useCallback(() => {
+  const handlePlay  = useCallback(() => {
     if (currentSnapshot === -1 || currentSnapshot >= snapshots.length - 1) {
       setCurrentSnapshot(0);
     }
@@ -86,7 +129,7 @@ export default function App() {
     <div className="loading-screen">
       <div className="loading-orb" />
       <p>Building temporal graph…</p>
-      <span>Computing centrality & communities</span>
+      <span>Computing centrality, communities & Cox model</span>
     </div>
   );
 
@@ -103,21 +146,21 @@ export default function App() {
     : `Window ${currentSnapshot + 1} / ${snapshots.length}  [t=${snapshots[currentSnapshot]?.t_start}–${snapshots[currentSnapshot]?.t_end}]`;
 
   return (
-    <div className="app">
+    <div className="app" onClick={nodeDetail ? closeDrawer : undefined}>
       {/* Header */}
       <header className="app-header">
         <div className="header-left">
           <div className="logo-mark">TN</div>
           <div>
             <h1>Temporal Network</h1>
-            <p>Betweenness · Weak Ties · Communities</p>
+            <p>Betweenness · Weak Ties · Homophily · Cox Model</p>
           </div>
         </div>
         <nav className="header-nav">
-          {["graph", "communities", "centrality"].map(v => (
-            <button key={v} className={`nav-btn ${view === v ? "active" : ""}`}
-              onClick={() => setView(v)}>
-              {v.charAt(0).toUpperCase() + v.slice(1)}
+          {VIEWS.map(v => (
+            <button key={v.key} className={`nav-btn ${view === v.key ? "active" : ""}`}
+              onClick={() => setView(v.key)}>
+              <span className="nav-icon">{v.icon}</span>{v.label}
             </button>
           ))}
         </nav>
@@ -126,6 +169,7 @@ export default function App() {
             <span><b>{dashboard.total_nodes}</b> nodes</span>
             <span><b>{dashboard.total_edges}</b> edges</span>
             <span><b>{dashboard.num_communities}</b> communities</span>
+            {cox && <span><b>C={cox.concordance_index?.toFixed(3)}</b> Cox</span>}
           </>}
         </div>
       </header>
@@ -151,7 +195,7 @@ export default function App() {
         </aside>
 
         {/* Main area */}
-        <main className="main-area">
+        <main className="main-area" style={{ position: "relative" }}>
           {view === "graph" && graphData && (
             <GraphCanvas
               data={graphData}
@@ -159,7 +203,12 @@ export default function App() {
               showWeakTies={showWeakTies}
               highlightTop={highlightTop}
               topNodes={dashboard?.top_nodes?.map(n => n.node) || []}
+              onNodeClick={handleNodeClick}
             />
+          )}
+
+          {view === "edges" && graphData && (
+            <EdgesPanel data={graphData} />
           )}
 
           {view === "communities" && communities && (
@@ -169,12 +218,35 @@ export default function App() {
           {view === "centrality" && (
             <CentralityPanel centrality={centrality} />
           )}
+
+          {view === "cox" && (
+            <CoxPanel cox={cox} />
+          )}
+
+          {view === "homophily" && (
+            <HomophilyPanel homophily={homophily} />
+          )}
+
+          {view === "timeline" && (
+            <TimelinePanel timeline={timeline} />
+          )}
+
+          {/* Node detail drawer */}
+          {nodeDetail && (
+            <div
+              className="node-drawer-overlay"
+              onClick={e => e.stopPropagation()}
+            >
+              <NodeDetailDrawer nodeDetail={nodeDetail} onClose={closeDrawer} />
+            </div>
+          )}
         </main>
       </div>
 
       <footer className="snapshot-bar">
         <span className="snapshot-label">{snapshotLabel}</span>
         {graphData && <span>{graphData.stats.num_nodes} nodes · {graphData.stats.num_edges} edges</span>}
+        {selectedNode && <span style={{ color: "#f59e0b" }}>Selected: Node {selectedNode}</span>}
       </footer>
     </div>
   );
